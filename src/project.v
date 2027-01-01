@@ -94,6 +94,7 @@ module tt_um_harshithparitala_chronowire (
 
   // Lane wires
   wire [7:0] l0_pc, l1_pc;
+  wire [7:0] l0_dbg_pc, l1_dbg_pc;
   wire [15:0] l0_rdata = l0_imem[l0_pc[5:0]];
   wire [15:0] l1_rdata = l1_imem[l1_pc[5:0]];
 
@@ -151,7 +152,7 @@ module tt_um_harshithparitala_chronowire (
       .event_valid   (l0_ev_v),
       .event_id      (l0_ev_id),
       .event_tag     (l0_ev_tag),
-      .dbg_pc        (),
+      .dbg_pc        (l0_dbg_pc),
       .dbg_crc       (l0_crc)
   );
 
@@ -183,7 +184,7 @@ module tt_um_harshithparitala_chronowire (
       .event_valid   (l1_ev_v),
       .event_id      (l1_ev_id),
       .event_tag     (l1_ev_tag),
-      .dbg_pc        (),
+      .dbg_pc        (l1_dbg_pc),
       .dbg_crc       (l1_crc)
   );
 
@@ -317,6 +318,7 @@ module tt_um_harshithparitala_chronowire (
 
   wire _unused = &{
       ena,
+      l0_dbg_pc, l1_dbg_pc,
       l0_tx_empty, l0_rx_full,
       l1_tx_empty, l1_rx_full,
       l0_ev_id, l1_ev_id,
