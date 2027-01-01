@@ -112,8 +112,9 @@ module lane_core #(
   reg [7:0] tx_mem [0:3];
   reg [1:0] tx_wr_ptr, tx_rd_ptr;
   reg [2:0] tx_cnt;
-  reg       tx_pop_int;
-
+wire tx_pop_int = !stop && (state == ST_FETCH) && imem_grant &&
+                  (opcode == OP_SHIFT_OUT) && imem_rdata[7] && !tx_empty;
+    
   assign tx_full  = (tx_cnt == 3'd4);
   assign tx_empty = (tx_cnt == 3'd0);
 
@@ -121,9 +122,10 @@ module lane_core #(
   reg [7:0] rx_mem [0:3];
   reg [1:0] rx_wr_ptr, rx_rd_ptr;
   reg [2:0] rx_cnt;
-  reg       rx_push_int;
-  reg [7:0] rx_push_data;
-
+  wire rx_push_int = !stop && (state == ST_SHIFT_IN) && (sh_div_cnt == 6'd0) &&
+                   (sh_bits_rem <= 4'd1) && sh_auto_push && !rx_full;
+  wire [7:0] rx_push_data = sh_msb_first ? {sh_reg[6:0], rx_raw_bit}
+                                       : {rx_raw_bit, sh_reg[7:1]};
   assign rx_full  = (rx_cnt == 3'd4);
   assign rx_empty = (rx_cnt == 3'd0);
   assign rx_rdata = rx_mem[rx_rd_ptr];
@@ -166,7 +168,7 @@ module lane_core #(
   wire [3:0] pin_mask = imem_rdata[7:4];
   wire [3:0] pin_dly  = imem_rdata[3:0];
 
-  wire [3:0] tx_bit_sel = imem_rdata[11:9];
+  wire [2:0] tx_bit_sel = imem_rdata[11:9];
   wire       sh_bit_cur = sh_msb_first ? sh_reg[7] : sh_reg[0];
   wire       nrzi_out   = sh_bit_cur ? nrzi_state : ~nrzi_state;
   wire       tx_pin_val = (sh_codec_en && codec_mode == 2'b01) ? nrzi_out : sh_bit_cur;
