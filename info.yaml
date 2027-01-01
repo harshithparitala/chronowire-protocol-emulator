@@ -1,8 +1,8 @@
 # Tiny Tapeout project information
 project:
-  title:        "ChronoWire Protocol Emulator"      # Project title
-  author:       "Harshith Paritala"                 # Your name (adjust if needed)
-  discord:      ""                                  # Optional: add your Discord username
+  title:        "ChronoWire Protocol Emulator"     
+  author:       "Harshith Paritala"                 
+  discord:      ""                                 
   description:  "Dual-lane deadline-scheduled programmable protocol emulator ASIC with RLE edge capture"
   language:     "Verilog"
   clock_hz:     50000000                            # 50 MHz target clock (20 ns period)
