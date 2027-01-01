@@ -131,13 +131,13 @@ module lane_core #(
   assign dbg_crc   = crc_reg;
 
   // Helper: compute output enable for open-drain vs push-pull
-  integer i;
+integer j;
   always @(*) begin
-    for (i = 0; i < PIN_W; i = i + 1) begin
-      if (od_mask[i]) begin
-        pin_oe[i] = ~pin_out[i];
+    for (j = 0; j < PIN_W; j = j + 1) begin
+      if (od_mask[j]) begin
+        pin_oe[j] = ~pin_out[j];
       end else begin
-        pin_oe[i] = pin_dir_cfg[i];
+        pin_oe[j] = pin_dir_cfg[j];
       end
     end
   end
@@ -195,6 +195,7 @@ module lane_core #(
   end
 
   // Main sequential engine
+  integer i;
   always @(posedge clk) begin
     if (!rst_n) begin
       state          <= ST_IDLE;
