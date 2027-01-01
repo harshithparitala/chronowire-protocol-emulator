@@ -1,17 +1,17 @@
 # Tiny Tapeout project information
 project:
-  title:        ""      # Project title
-  author:       ""      # Your name
-  discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  ""      # One line description of what your project does
-  language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
-  clock_hz:     0       # Clock frequency in Hz (or 0 if not applicable)
+  title:        "ChronoWire Protocol Emulator"      # Project title
+  author:       "Harshith Paritala"                 # Your name (adjust if needed)
+  discord:      ""                                  # Optional: add your Discord username
+  description:  "Dual-lane deadline-scheduled programmable protocol emulator ASIC with RLE edge capture"
+  language:     "Verilog"
+  clock_hz:     50000000                            # 50 MHz target clock (20 ns period)
 
   # How many tiles your design occupies? A single tile is about 202x155 uM.
-  tiles: "1x1"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2, 8x2, 3x4, 4x4, 5x4, 6x4 or 8x4
+  tiles: "8x4"
 
   # Your top module name must start with "tt_um_". Make it unique by including your github username:
-  top_module:  "tt_um_example"
+  top_module:  "tt_um_harshithparitala_chronowire"
 
   # List your project's source files here.
   # Source files must be in ./src and you must list each source file separately, one per line.
@@ -20,37 +20,36 @@ project:
     - "project.v"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
-# This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
-  # Inputs
-  ui[0]: ""
-  ui[1]: ""
-  ui[2]: ""
-  ui[3]: ""
-  ui[4]: ""
-  ui[5]: ""
-  ui[6]: ""
-  ui[7]: ""
+  # Inputs (RP2350 host control plane & external triggers)
+  ui[0]: "SPI_SCK"
+  ui[1]: "SPI_MOSI"
+  ui[2]: "SPI_CS_N"
+  ui[3]: "LANE0_TRIG"
+  ui[4]: "LANE1_TRIG"
+  ui[5]: "CAP_TRIG"
+  ui[6]: "SYS_START"
+  ui[7]: "MODE_LOOPBACK"
 
-  # Outputs
-  uo[0]: ""
-  uo[1]: ""
-  uo[2]: ""
-  uo[3]: ""
-  uo[4]: ""
-  uo[5]: ""
-  uo[6]: ""
-  uo[7]: ""
+  # Outputs (SPI readback & status/interrupt lines)
+  uo[0]: "SPI_MISO"
+  uo[1]: "LANE0_ACTIVE"
+  uo[2]: "LANE1_ACTIVE"
+  uo[3]: "LANE0_IRQ"
+  uo[4]: "LANE1_IRQ"
+  uo[5]: "CAP_READY"
+  uo[6]: "ERR_FLAG"
+  uo[7]: "HEARTBEAT"
 
-  # Bidirectional pins
-  uio[0]: ""
-  uio[1]: ""
-  uio[2]: ""
-  uio[3]: ""
-  uio[4]: ""
-  uio[5]: ""
-  uio[6]: ""
-  uio[7]: ""
+  # Bidirectional pins (programmable push-pull / open-drain protocol I/O)
+  uio[0]: "PROTO_P0"
+  uio[1]: "PROTO_P1"
+  uio[2]: "PROTO_P2"
+  uio[3]: "PROTO_P3"
+  uio[4]: "PROTO_P4"
+  uio[5]: "PROTO_P5"
+  uio[6]: "PROTO_P6"
+  uio[7]: "PROTO_P7"
 
 # Do not change!
 yaml_version: 6
