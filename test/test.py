@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: © 2024 Tiny Tapeout
+# SPDX-FileCopyrightText: © 2027 Harshith Paritala
 # SPDX-License-Identifier: Apache-2.0
 
 import cocotb
@@ -7,34 +7,33 @@ from cocotb.triggers import ClockCycles
 
 
 @cocotb.test()
-async def test_project(dut):
-    dut._log.info("Start")
+async def test_reset_and_idle(dut):
+    dut._log.info("Start ChronoWire Day 1 smoke test")
 
-    # Set the clock period to 10 us (100 KHz)
-    clock = Clock(dut.clk, 10, unit="us")
+    # 50 MHz clock (20 ns period, matches src/config.json)
+    clock = Clock(dut.clk, 20, unit="ns")
     cocotb.start_soon(clock.start())
 
-    # Reset
-    dut._log.info("Reset")
+    # Apply reset
     dut.ena.value = 1
     dut.ui_in.value = 0
     dut.uio_in.value = 0
     dut.rst_n.value = 0
     await ClockCycles(dut.clk, 10)
+
+    # Safe idle state during reset
+    assert dut.uo_out.value == 0, f"Expected uo_out=0 in reset, got {dut.uo_out.value}"
+    assert dut.uio_out.value == 0, f"Expected uio_out=0 in reset, got {dut.uio_out.value}"
+    assert dut.uio_oe.value == 0, f"Expected uio_oe=0 (Hi-Z) in reset, got {dut.uio_oe.value}"
+
+    # Release reset and confirm pins remain safely idle/tri-stated
     dut.rst_n.value = 1
+    dut.ui_in.value = 0xAA
+    dut.uio_in.value = 0x55
+    await ClockCycles(dut.clk, 20)
 
-    dut._log.info("Test project behavior")
+    assert dut.uo_out.value == 0, f"Expected uo_out=0 while idle, got {dut.uo_out.value}"
+    assert dut.uio_out.value == 0, f"Expected uio_out=0 while idle, got {dut.uio_out.value}"
+    assert dut.uio_oe.value == 0, f"Expected uio_oe=0 (Hi-Z) while idle, got {dut.uio_oe.value}"
 
-    # Set the input values you want to test
-    dut.ui_in.value = 20
-    dut.uio_in.value = 30
-
-    # Wait for one clock cycle to see the output values
-    await ClockCycles(dut.clk, 1)
-
-    # The following assersion is just an example of how to check the output values.
-    # Change it to match the actual expected output of your module:
-    assert dut.uo_out.value == 50
-
-    # Keep testing the module by changing the input values, waiting for
-    # one or more clock cycles, and asserting the expected output values.
+    dut._log.info("ChronoWire Day 1 smoke test passed")
