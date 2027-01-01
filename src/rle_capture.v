@@ -32,8 +32,8 @@ module rle_capture (
   assign full  = (cnt == 5'd16);
   assign rdata = mem[rd_ptr];
 
-  reg push_en;
-  reg [15:0] push_word;
+    wire push_en   = enable && armed && ((sample_in != prev_sample) || (run_len == 8'hFF));
+    wire [15:0] push_word = {prev_sample, run_len};
 
   always @(posedge clk) begin
     if (!rst_n || clear) begin
@@ -45,17 +45,12 @@ module rle_capture (
       armed       <= 1'b0;
       overflow    <= 1'b0;
     end else begin
-      push_en   = 1'b0;
-      push_word = 16'h0000;
-
       if (enable) begin
         if (!armed) begin
           prev_sample <= sample_in;
           run_len     <= 8'd0;
           armed       <= 1'b1;
         end else if ((sample_in != prev_sample) || (run_len == 8'hFF)) begin
-          push_en     = 1'b1;
-          push_word   = {prev_sample, run_len};
           prev_sample <= sample_in;
           run_len     <= 8'd0;
         end else begin
@@ -65,7 +60,6 @@ module rle_capture (
         armed <= 1'b0;
       end
 
-      // Write to ring buffer
       if (push_en) begin
         if (!full || pop) begin
           mem[wr_ptr] <= push_word;
@@ -75,12 +69,10 @@ module rle_capture (
         end
       end
 
-      // Read / pop from ring buffer
       if (pop && !empty) begin
         rd_ptr <= rd_ptr + 4'd1;
       end
 
-      // Count update
       case ({push_en && (!full || pop), pop && !empty})
         2'b10: cnt <= cnt + 5'd1;
         2'b01: cnt <= cnt - 5'd1;
@@ -88,5 +80,3 @@ module rle_capture (
       endcase
     end
   end
-
-endmodule
