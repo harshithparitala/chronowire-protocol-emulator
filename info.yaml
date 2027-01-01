@@ -20,6 +20,7 @@ project:
     - "project.v"
     - "spi_slave.v"
     - "lane_core.v"
+    - "rle_capture.v"
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 pinout:
   # Inputs (RP2350 host control plane & external triggers)
