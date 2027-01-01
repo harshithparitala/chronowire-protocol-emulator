@@ -36,14 +36,14 @@ module spi_slave (
 
   // Protocol state
   reg [2:0] bit_cnt;
-  reg [7:0] rx_shift;
+  reg [6:0] rx_shift;
   reg [7:0] tx_shift;
   reg       in_cmd;
   reg       rw_flag;
   reg [6:0] cmd_addr;
   reg       rd_pending;
 
-  wire [7:0] rx_byte = {rx_shift[6:0], mosi_s};
+  wire [7:0] rx_byte = {rx_shift, mosi_s};
 
   // Auto-increment CSR space (0x00..0x3F); hold address for streaming windows (0x40..0x7F)
   wire is_stream_addr = cmd_addr[6];
@@ -54,7 +54,7 @@ module spi_slave (
       cs_n_sync  <= 2'b11;
       mosi_sync  <= 2'b00;
       bit_cnt    <= 3'd0;
-      rx_shift   <= 8'h00;
+      rx_shift   <= 7'h00;
       tx_shift   <= 8'h00;
       in_cmd     <= 1'b1;
       rw_flag    <= 1'b0;
@@ -90,7 +90,7 @@ module spi_slave (
       end else begin
         // Sample MOSI on rising edge of SCK (SPI Mode 0)
         if (sck_rise) begin
-          rx_shift <= rx_byte;
+          rx_shift <= rx_byte[6:0];
           if (bit_cnt == 3'd7) begin
             bit_cnt <= 3'd0;
             if (in_cmd) begin
