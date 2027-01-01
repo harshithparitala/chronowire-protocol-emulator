@@ -32,8 +32,8 @@ module rle_capture (
   assign full  = (cnt == 5'd16);
   assign rdata = mem[rd_ptr];
 
-    wire push_en   = enable && armed && ((sample_in != prev_sample) || (run_len == 8'hFF));
-    wire [15:0] push_word = {prev_sample, run_len};
+  wire        push_en   = enable && armed && ((sample_in != prev_sample) || (run_len == 8'hFF));
+  wire [15:0] push_word = {prev_sample, run_len};
 
   always @(posedge clk) begin
     if (!rst_n || clear) begin
@@ -80,3 +80,5 @@ module rle_capture (
       endcase
     end
   end
+
+endmodule
