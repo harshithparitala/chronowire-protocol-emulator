@@ -112,9 +112,7 @@ module lane_core #(
   reg [7:0] tx_mem [0:3];
   reg [1:0] tx_wr_ptr, tx_rd_ptr;
   reg [2:0] tx_cnt;
-wire tx_pop_int = !stop && (state == ST_FETCH) && imem_grant &&
-                  (opcode == OP_SHIFT_OUT) && imem_rdata[7] && !tx_empty;
-    
+
   assign tx_full  = (tx_cnt == 3'd4);
   assign tx_empty = (tx_cnt == 3'd0);
 
@@ -122,10 +120,7 @@ wire tx_pop_int = !stop && (state == ST_FETCH) && imem_grant &&
   reg [7:0] rx_mem [0:3];
   reg [1:0] rx_wr_ptr, rx_rd_ptr;
   reg [2:0] rx_cnt;
-  wire rx_push_int = !stop && (state == ST_SHIFT_IN) && (sh_div_cnt == 6'd0) &&
-                   (sh_bits_rem <= 4'd1) && sh_auto_push && !rx_full;
-  wire [7:0] rx_push_data = sh_msb_first ? {sh_reg[6:0], rx_raw_bit}
-                                       : {rx_raw_bit, sh_reg[7:1]};
+
   assign rx_full  = (rx_cnt == 3'd4);
   assign rx_empty = (rx_cnt == 3'd0);
   assign rx_rdata = rx_mem[rx_rd_ptr];
@@ -140,7 +135,7 @@ wire tx_pop_int = !stop && (state == ST_FETCH) && imem_grant &&
   always @(*) begin
     for (i = 0; i < PIN_W; i = i + 1) begin
       if (od_mask[i]) begin
-        pin_oe[i] = ~pin_out[i]; // Drive LOW only when pin_out==0, release Hi-Z when 1
+        pin_oe[i] = ~pin_out[i];
       end else begin
         pin_oe[i] = pin_dir_cfg[i];
       end
@@ -161,30 +156,40 @@ wire tx_pop_int = !stop && (state == ST_FETCH) && imem_grant &&
   endfunction
 
   // Instruction decode wires
-  wire [3:0] opcode   = imem_rdata[15:12];
-  wire [2:0] br_cond  = imem_rdata[11:9];
-  wire [7:0] br_tgt   = imem_rdata[7:0];
-  wire [3:0] pin_val  = imem_rdata[11:8];
-  wire [3:0] pin_mask = imem_rdata[7:4];
-  wire [3:0] pin_dly  = imem_rdata[3:0];
-
+  wire [3:0] opcode     = imem_rdata[15:12];
+  wire [2:0] br_cond    = imem_rdata[11:9];
+  wire [7:0] br_tgt     = imem_rdata[7:0];
+  wire [3:0] pin_val    = imem_rdata[11:8];
+  wire [3:0] pin_mask   = imem_rdata[7:4];
+  wire [3:0] pin_dly    = imem_rdata[3:0];
   wire [2:0] tx_bit_sel = imem_rdata[11:9];
-  wire       sh_bit_cur = sh_msb_first ? sh_reg[7] : sh_reg[0];
-  wire       nrzi_out   = sh_bit_cur ? nrzi_state : ~nrzi_state;
-  wire       tx_pin_val = (sh_codec_en && codec_mode == 2'b01) ? nrzi_out : sh_bit_cur;
-  wire       rx_raw_bit = pin_in[rx_pin_sel];
+
+  wire sh_bit_cur = sh_msb_first ? sh_reg[7] : sh_reg[0];
+  wire nrzi_out   = sh_bit_cur ? nrzi_state : ~nrzi_state;
+  wire tx_pin_val = (sh_codec_en && codec_mode == 2'b01) ? nrzi_out : sh_bit_cur;
+  wire rx_raw_bit = pin_in[rx_pin_sel];
+
+  // Clean combinational FIFO control wires (no blocking assignments in seq block)
+  wire tx_pop_int = !stop && (state == ST_FETCH) && imem_grant &&
+                    (opcode == OP_SHIFT_OUT) && imem_rdata[7] && !tx_empty;
+
+  wire rx_push_int = !stop && (state == ST_SHIFT_IN) && (sh_div_cnt == 6'd0) &&
+                     (sh_bits_rem <= 4'd1) && sh_auto_push && !rx_full;
+
+  wire [7:0] rx_push_data = sh_msb_first ? {sh_reg[6:0], rx_raw_bit}
+                                         : {rx_raw_bit, sh_reg[7:1]};
 
   reg cond_met;
   always @(*) begin
     case (br_cond)
-      3'd0: cond_met = 1'b1;                   // ALWAYS
-      3'd1: cond_met = zero_flag;              // Z
-      3'd2: cond_met = ~zero_flag;             // NZ
-      3'd3: cond_met = pin_in[0];              // PIN0 high
-      3'd4: cond_met = tx_empty;               // TX_EMPTY
-      3'd5: cond_met = rx_full;                // RX_FULL
-      3'd6: cond_met = (loop_cnt != 12'd0);    // LOOP_NZ
-      3'd7: cond_met = ext_trig | cross_trig_in; // EXT/CROSS TRIG
+      3'd0: cond_met = 1'b1;
+      3'd1: cond_met = zero_flag;
+      3'd2: cond_met = ~zero_flag;
+      3'd3: cond_met = pin_in[0];
+      3'd4: cond_met = tx_empty;
+      3'd5: cond_met = rx_full;
+      3'd6: cond_met = (loop_cnt != 12'd0);
+      3'd7: cond_met = ext_trig | cross_trig_in;
       default: cond_met = 1'b0;
     endcase
   end
@@ -214,7 +219,7 @@ wire tx_pop_int = !stop && (state == ST_FETCH) && imem_grant &&
       sh_div_reload  <= 6'd0;
       sh_div_cnt     <= 6'd0;
       nrzi_state     <= 1'b1;
-      crc_poly       <= 16'h1021; // Default CRC-16-CCITT (overridable via CONFIG)
+      crc_poly       <= 16'h1021;
       crc_reg        <= 16'hFFFF;
       tx_wr_ptr      <= 2'd0;
       tx_rd_ptr      <= 2'd0;
@@ -229,12 +234,8 @@ wire tx_pop_int = !stop && (state == ST_FETCH) && imem_grant &&
       event_id       <= 4'd0;
       event_tag      <= 7'd0;
     end else begin
-      // Default single-cycle pulses
       cross_trig_out <= 1'b0;
       event_valid    <= 1'b0;
-      tx_pop_int      = 1'b0;
-      rx_push_int     = 1'b0;
-      rx_push_data    = 8'h00;
 
       if (stop) begin
         state  <= ST_IDLE;
@@ -293,12 +294,10 @@ wire tx_pop_int = !stop && (state == ST_FETCH) && imem_grant &&
 
                 OP_SHIFT_OUT: begin
                   if (imem_rdata[7] && tx_empty) begin
-                    // Auto-pull requested but TX FIFO empty: wait cleanly
                     state <= ST_FETCH;
                   end else begin
                     if (imem_rdata[7]) begin
-                      sh_reg     <= tx_mem[tx_rd_ptr];
-                      tx_pop_int  = 1'b1;
+                      sh_reg <= tx_mem[tx_rd_ptr];
                     end
                     sh_bits_rem   <= {1'b0, tx_bit_sel} + 4'd1;
                     sh_msb_first  <= imem_rdata[8];
@@ -359,7 +358,7 @@ wire tx_pop_int = !stop && (state == ST_FETCH) && imem_grant &&
                 OP_CONFIG: begin
                   pc <= pc + 8'd1;
                   case (imem_rdata[11:9])
-                    3'd0: od_mask      <= imem_rdata[3:0];
+                    3'd0: od_mask <= imem_rdata[3:0];
                     3'd1: begin
                       codec_mode <= imem_rdata[1:0];
                       rx_pin_sel <= imem_rdata[3:2];
@@ -440,14 +439,8 @@ wire tx_pop_int = !stop && (state == ST_FETCH) && imem_grant &&
               else
                 sh_reg <= {rx_raw_bit, sh_reg[7:1]};
               if (sh_bits_rem <= 4'd1) begin
-                if (sh_auto_push) begin
-                  if (!rx_full) begin
-                    rx_push_int  = 1'b1;
-                    rx_push_data = sh_msb_first ? {sh_reg[6:0], rx_raw_bit}
-                                                : {rx_raw_bit, sh_reg[7:1]};
-                  end else begin
-                    err_flag <= 1'b1;
-                  end
+                if (sh_auto_push && rx_full) begin
+                  err_flag <= 1'b1;
                 end
                 state <= ST_FETCH;
               end else begin
