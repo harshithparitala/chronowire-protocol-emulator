@@ -103,13 +103,13 @@ def prog_uart_tx(div=15):
 def prog_uart_rx(div=15):
     return [
         config("CODEC_RX", 0x00),       # raw codec, rx_pin_sel=0
+        wait_pin(0, 1, timeout=127),    # wait for idle high
         wait_pin(0, 0, timeout=127),    # wait for falling start bit
-        wait_cycles(div + (div // 2)),  # sample mid-bit 0
+        wait_cycles(div // 3),          # sample mid-bit 0 (SHIFT_IN adds +div)
         shift_in(8, msb_first=False, auto_push=True, div=div),
         event_irq(ev_id=2, tag=0x02),   # latch timestamp
         halt(),
     ]
-
 
 # ── Example 2: SPI Mode 0 Master (p0=MOSI, p1=SCK, p2=CS_N) ──────────────────
 def prog_spi_master(half_bit=4):
