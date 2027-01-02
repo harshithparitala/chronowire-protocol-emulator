@@ -2,10 +2,7 @@
 
 # ChronoWire — Closed-Loop, Dual-Lane Programmable Protocol Emulator ASIC
 
-[[https://img.shields.io/badge/Tiny%20Tapeout-IHP%20SG13CMOS5L%208x4-brightgreen]](#physical-implementation--precheck-results)
-[[https://img.shields.io/badge/Precheck-10%2F10%20Passed-brightgreen]](#physical-implementation--precheck-results)
-[[https://img.shields.io/badge/Clock-50%20MHz%20%2F%2020%20ns-blue]](#architecture)
-[[https://img.shields.io/badge/License-Apache%202.0-lightgrey]](LICENSE)
+**IHP SG13CMOS5L** · **8×4 Tiles** · **50 MHz (20 ns)** · **Precheck 10/10 Passed** · **Apache-2.0**
 
 **ChronoWire** (`tt_um_harshithparitala_chronowire`) is an open-source, **general-purpose programmable protocol emulator, hardware trigger/glitch engine, and RLE logic analyzer** built on **IHP SG13CMOS5L (`8×4` tiles, `50 MHz`)** for Tiny Tapeout.
 
