@@ -4,24 +4,28 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Host SPI Register / Streaming Map (Mode 0, byte 0: [7]=1 write / 0 read, [6:0]=addr):
- *   0x00  CTRL       [0]=L0 start pulse, [1]=L1 start pulse, [2]=L0 stop, [3]=L1 stop,
- *                    [4]=RLE enable, [5]=RLE clear pulse, [6]=reset load ptrs pulse
- *   0x01  STATUS     [0]=L0 active, [1]=L1 active, [2]=L0 halted, [3]=L1 halted,
- *                    [4]=RLE empty, [5]=RLE full, [6]=L0 tx_full, [7]=L1 tx_full
- *   0x02  STATUS2    [0]=L0 rx_empty, [1]=L1 rx_empty, [2]=L0 err, [3]=L1 err,
- *                    [4]=RLE overflow, [5]=loopback_en
- *   0x03  L0_PC      Current Lane 0 PC (read-only)
- *   0x04  L1_PC      Current Lane 1 PC (read-only)
- *   0x05  L0_CRC_L   Lane 0 CRC[7:0] (read-only)
- *   0x06  L0_CRC_H   Lane 0 CRC[15:8] (read-only)
- *   0x07  L1_CRC_L   Lane 1 CRC[7:0] (read-only)
- *   0x08  L1_CRC_H   Lane 1 CRC[15:8] (read-only)
- *   0x09  ID         Magic ID byte (0xC7) for quick SPI bring-up sanity check
- *   0x40  L0_PROG    Stream Lane 0 16-bit instructions (hi byte, then lo byte; auto-inc)
- *   0x42  L1_PROG    Stream Lane 1 16-bit instructions (hi byte, then lo byte; auto-inc)
- *   0x50  RLE_DATA   Stream RLE capture 16-bit words (hi=pins, lo=run_len + auto-pop)
- *   0x60  L0_FIFO    Write pushes L0 TX FIFO; read pops L0 RX FIFO
- *   0x61  L1_FIFO    Write pushes L1 TX FIFO; read pops L1 RX FIFO
+ *   0x00       CTRL           [0]=L0 start, [1]=L1 start, [2]=L0 stop, [3]=L1 stop,
+ *                             [4]=RLE enable, [5]=RLE clear, [6]=reset load ptrs
+ *   0x01       STATUS         [0]=L0 active, [1]=L1 active, [2]=L0 halted, [3]=L1 halted,
+ *                             [4]=RLE empty, [5]=RLE full, [6]=L0 tx_full, [7]=L1 tx_full
+ *   0x02       STATUS2        [0]=L0 rx_empty, [1]=L1 rx_empty, [2]=L0 err, [3]=L1 err,
+ *                             [4]=RLE overflow, [5]=loopback_en
+ *   0x03..0x04 L0_PC / L1_PC  Current lane PC (read-only)
+ *   0x05..0x08 L0/L1 CRC      Lane 0 & Lane 1 CRC-16 (L/H bytes, read-only)
+ *   0x09       ID             Magic ID byte (0xC7)
+ *   0x10       TRIG_CTRL      [0]=en, [1]=arm pulse, [2]=edge_pol, [3]=act_start_l0,
+ *                             [4]=act_start_l1, [5]=act_freeze_rle, [7:6]=glitch_pin
+ *   0x11..0x12 TRIG_S0        Stage 0 match value (0x11) / mask (0x12)
+ *   0x13..0x14 TRIG_S1        Stage 1 match value (0x13) / mask (0x14)
+ *   0x15       TRIG_EDGE_MASK Stage 1 edge mask (0x00 = ignore edges)
+ *   0x16       TRIG_GLITCH    Glitch pulse length in clocks (0=off, 1..255 @ 20 ns)
+ *   0x17       TRIG_HOLDOFF   Post-trigger clocks before RLE freeze
+ *   0x18       TRIG_STATUS    [1:0]=state, [2]=cap_freeze, [3]=glitch_active, [7:4]=rle_cnt[6:3]
+ *   0x20..0x23 EV_TS          32-bit cycle timestamp latched on EVENT_IRQ (LE bytes)
+ *   0x40       L0_PROG        Stream Lane 0 16-bit instructions (hi, lo; auto-inc, 128 deep)
+ *   0x42       L1_PROG        Stream Lane 1 16-bit instructions (hi, lo; auto-inc, 128 deep)
+ *   0x50..0x52 RLE_DATA       0x50=pins[7:0], 0x51=run[15:8], 0x52=run[7:0] (+ auto-pop)
+ *   0x60..0x61 L0/L1 FIFO     Write pushes TX FIFO; read pops RX FIFO
  */
 
 `default_nettype none
@@ -37,7 +41,7 @@ module tt_um_harshithparitala_chronowire (
     input  wire       rst_n     // active-low reset
 );
 
-  // Input aliases (matching info.yaml)
+  // Input aliases
   wire spi_sck       = ui_in[0];
   wire spi_mosi      = ui_in[1];
   wire spi_cs_n      = ui_in[2];
@@ -70,7 +74,6 @@ module tt_um_harshithparitala_chronowire (
   );
 
   // Fixed-slot alternating fetch arbiter (even cycle = Lane 0, odd cycle = Lane 1)
-  // Guarantees provably zero cross-lane timing interference.
   reg slot_sel;
   always @(posedge clk) begin
     if (!rst_n) slot_sel <= 1'b0;
@@ -79,31 +82,43 @@ module tt_um_harshithparitala_chronowire (
   wire l0_grant = ~slot_sel;
   wire l1_grant =  slot_sel;
 
-  // Dual-bank 64 x 16-bit program memory (128 instructions total)
-  reg [15:0] l0_imem [0:63];
-  reg [15:0] l1_imem [0:63];
-  reg [5:0]  l0_ld_ptr, l1_ld_ptr;
+  // Dual-bank 128 x 16-bit program memory (256 instructions total)
+  reg [15:0] l0_imem [0:127];
+  reg [15:0] l1_imem [0:127];
+  reg [6:0]  l0_ld_ptr, l1_ld_ptr;
   reg        l0_ld_hi,  l1_ld_hi;
   reg [7:0]  l0_hi_buf, l1_hi_buf;
 
-  // Control / strobe registers
-  reg l0_start_p, l1_start_p;
-  reg l0_stop_r,  l1_stop_r;
-  reg rle_en_r,   rle_clr_p;
-  reg rle_rd_hi;
+  // Control & trigger CSR registers
+  reg       l0_start_p, l1_start_p;
+  reg       l0_stop_r,  l1_stop_r;
+  reg       rle_en_r,   rle_clr_p;
 
-  // Lane wires
-  wire [7:0] l0_pc, l1_pc;
-  wire [7:0] l0_dbg_pc, l1_dbg_pc;
-  wire [15:0] l0_rdata = l0_imem[l0_pc[5:0]];
-  wire [15:0] l1_rdata = l1_imem[l1_pc[5:0]];
+  reg       trig_en_r, trig_arm_p, trig_edge_pol_r;
+  reg [2:0] trig_act_r;
+  reg [1:0] trig_gpin_r;
+  reg [7:0] trig_s0_val, trig_s0_mask;
+  reg [7:0] trig_s1_val, trig_s1_mask;
+  reg [7:0] trig_edge_mask;
+  reg [7:0] trig_glitch_len;
+  reg [7:0] trig_holdoff;
+
+  // Free-running 32-bit cycle counter + latched EVENT_IRQ timestamp
+  reg [31:0] ts_cnt;
+  reg [31:0] ev_ts;
+
+  // Lane signals
+  wire [7:0]  l0_pc, l1_pc;
+  wire [7:0]  l0_dbg_pc, l1_dbg_pc;
+  wire [15:0] l0_rdata = l0_imem[l0_pc[6:0]];
+  wire [15:0] l1_rdata = l1_imem[l1_pc[6:0]];
 
   wire l0_active, l1_active, l0_halted, l1_halted;
   wire l0_err, l1_err;
   wire l0_xtrig, l1_xtrig;
   wire l0_ev_v, l1_ev_v;
-  wire [3:0] l0_ev_id, l1_ev_id;
-  wire [6:0] l0_ev_tag, l1_ev_tag;
+  wire [3:0]  l0_ev_id, l1_ev_id;
+  wire [6:0]  l0_ev_tag, l1_ev_tag;
   wire [15:0] l0_crc, l1_crc;
 
   wire l0_tx_full, l0_tx_empty, l0_rx_full, l0_rx_empty;
@@ -115,19 +130,28 @@ module tt_um_harshithparitala_chronowire (
   wire l0_rx_pop  = bus_rd_en && (bus_addr == 7'h60);
   wire l1_rx_pop  = bus_rd_en && (bus_addr == 7'h61);
 
-  // Lane I/O + optional internal loopback (L0 out <-> L1 in)
+  // Trigger engine outputs
+  wire       trig_fired;
+  wire       trig_start_l0, trig_start_l1;
+  wire       cap_freeze;
+  wire       glitch_active;
+  wire [3:0] glitch_out_mask;
+  wire [1:0] trig_state_dbg;
+
+  // Lane I/O + optional internal loopback + cycle-accurate glitch injection on Lane 0
   wire [3:0] l0_pin_out, l0_pin_oe;
   wire [3:0] l1_pin_out, l1_pin_oe;
-  wire [3:0] l0_pin_in = mode_loopback ? l1_pin_out : uio_in[3:0];
-  wire [3:0] l1_pin_in = mode_loopback ? l0_pin_out : uio_in[7:4];
+  wire [3:0] l0_pin_out_g = l0_pin_out ^ glitch_out_mask;
+  wire [3:0] l0_pin_in    = mode_loopback ? l1_pin_out   : uio_in[3:0];
+  wire [3:0] l1_pin_in    = mode_loopback ? l0_pin_out_g : uio_in[7:4];
 
-  assign uio_out = {l1_pin_out, l0_pin_out};
+  assign uio_out = {l1_pin_out, l0_pin_out_g};
   assign uio_oe  = {l1_pin_oe,  l0_pin_oe};
 
   lane_core #(.PC_W(8), .PIN_W(4)) u_lane0 (
       .clk           (clk),
       .rst_n         (rst_n),
-      .start         (l0_start_p | sys_start),
+      .start         (l0_start_p | sys_start | trig_start_l0),
       .stop          (l0_stop_r),
       .ext_trig      (lane0_trig),
       .cross_trig_in (l1_xtrig),
@@ -159,7 +183,7 @@ module tt_um_harshithparitala_chronowire (
   lane_core #(.PC_W(8), .PIN_W(4)) u_lane1 (
       .clk           (clk),
       .rst_n         (rst_n),
-      .start         (l1_start_p | sys_start),
+      .start         (l1_start_p | sys_start | trig_start_l1),
       .stop          (l1_stop_r),
       .ext_trig      (lane1_trig),
       .cross_trig_in (l0_xtrig),
@@ -188,44 +212,94 @@ module tt_um_harshithparitala_chronowire (
       .dbg_crc       (l1_crc)
   );
 
-  // RLE edge-capture buffer (sniffs uio_in, or uio_out in loopback mode)
-  wire [15:0] rle_rdata;
+  // Live bus tap (uses uio_out in loopback mode)
+  wire [7:0] bus_sample = mode_loopback ? uio_out : uio_in;
+
+  trigger_engine u_trig (
+      .clk            (clk),
+      .rst_n          (rst_n),
+      .en             (trig_en_r),
+      .arm            (trig_arm_p),
+      .sample_in      (bus_sample),
+      .s0_val         (trig_s0_val),
+      .s0_mask        (trig_s0_mask),
+      .s1_val         (trig_s1_val),
+      .s1_mask        (trig_s1_mask),
+      .edge_mask      (trig_edge_mask),
+      .edge_pol       (trig_edge_pol_r),
+      .cfg_action     (trig_act_r),
+      .cfg_glitch_len (trig_glitch_len),
+      .cfg_glitch_pin (trig_gpin_r),
+      .cfg_holdoff    (trig_holdoff),
+      .trig_fired     (trig_fired),
+      .trig_start_l0  (trig_start_l0),
+      .trig_start_l1  (trig_start_l1),
+      .cap_freeze     (cap_freeze),
+      .glitch_active  (glitch_active),
+      .glitch_out_mask(glitch_out_mask),
+      .state_dbg      (trig_state_dbg)
+  );
+
+  // 64-entry x 24-bit RLE edge-capture buffer
+  wire [23:0] rle_rdata;
   wire        rle_empty, rle_full, rle_overflow;
-  wire        rle_pop = bus_rd_en && (bus_addr == 7'h50) && !rle_rd_hi;
+  wire [6:0]  rle_count;
+  wire        rle_pop = bus_rd_en && (bus_addr == 7'h52);
 
   rle_capture u_rle (
       .clk      (clk),
       .rst_n    (rst_n),
-      .enable   (rle_en_r | cap_trig),
-      .clear    (rle_clr_p),
-      .sample_in(mode_loopback ? uio_out : uio_in),
-      .pop      (rle_pop),
-      .rdata    (rle_rdata),
+      .en       (rle_en_r | cap_trig),
+      .freeze   (cap_freeze),
+      .clr      (rle_clr_p),
+      .sample_in(bus_sample),
+      .rd_pop   (rle_pop),
+      .rd_data  (rle_rdata),
       .empty    (rle_empty),
       .full     (rle_full),
-      .overflow (rle_overflow)
+      .overflow (rle_overflow),
+      .count    (rle_count)
   );
 
-  // CSR writes + program streaming loader
+  // CSR writes, program loader, and timestamping
   always @(posedge clk) begin
     if (!rst_n) begin
-      l0_start_p <= 1'b0;
-      l1_start_p <= 1'b0;
-      l0_stop_r  <= 1'b0;
-      l1_stop_r  <= 1'b0;
-      rle_en_r   <= 1'b0;
-      rle_clr_p  <= 1'b0;
-      l0_ld_ptr  <= 6'd0;
-      l1_ld_ptr  <= 6'd0;
-      l0_ld_hi   <= 1'b1;
-      l1_ld_hi   <= 1'b1;
-      l0_hi_buf  <= 8'h00;
-      l1_hi_buf  <= 8'h00;
-      rle_rd_hi  <= 1'b1;
+      l0_start_p      <= 1'b0;
+      l1_start_p      <= 1'b0;
+      l0_stop_r       <= 1'b0;
+      l1_stop_r       <= 1'b0;
+      rle_en_r        <= 1'b0;
+      rle_clr_p       <= 1'b0;
+      l0_ld_ptr       <= 7'd0;
+      l1_ld_ptr       <= 7'd0;
+      l0_ld_hi        <= 1'b1;
+      l1_ld_hi        <= 1'b1;
+      l0_hi_buf       <= 8'h00;
+      l1_hi_buf       <= 8'h00;
+      trig_en_r       <= 1'b0;
+      trig_arm_p      <= 1'b0;
+      trig_edge_pol_r <= 1'b1;
+      trig_act_r      <= 3'b000;
+      trig_gpin_r     <= 2'd0;
+      trig_s0_val     <= 8'h00;
+      trig_s0_mask    <= 8'h00;
+      trig_s1_val     <= 8'h00;
+      trig_s1_mask    <= 8'h00;
+      trig_edge_mask  <= 8'h00;
+      trig_glitch_len <= 8'd0;
+      trig_holdoff    <= 8'd0;
+      ts_cnt          <= 32'd0;
+      ev_ts           <= 32'd0;
     end else begin
       l0_start_p <= 1'b0;
       l1_start_p <= 1'b0;
       rle_clr_p  <= 1'b0;
+      trig_arm_p <= 1'b0;
+      ts_cnt     <= ts_cnt + 32'd1;
+
+      if (l0_ev_v || l1_ev_v) begin
+        ev_ts <= ts_cnt;
+      end
 
       if (bus_wr_en) begin
         case (bus_addr)
@@ -237,13 +311,27 @@ module tt_um_harshithparitala_chronowire (
             rle_en_r   <= bus_wdata[4];
             rle_clr_p  <= bus_wdata[5];
             if (bus_wdata[6]) begin
-              l0_ld_ptr <= 6'd0;
-              l1_ld_ptr <= 6'd0;
+              l0_ld_ptr <= 7'd0;
+              l1_ld_ptr <= 7'd0;
               l0_ld_hi  <= 1'b1;
               l1_ld_hi  <= 1'b1;
-              rle_rd_hi <= 1'b1;
             end
           end
+
+          7'h10: begin
+            trig_en_r       <= bus_wdata[0];
+            trig_arm_p      <= bus_wdata[1];
+            trig_edge_pol_r <= bus_wdata[2];
+            trig_act_r      <= bus_wdata[5:3];
+            trig_gpin_r     <= bus_wdata[7:6];
+          end
+          7'h11: trig_s0_val     <= bus_wdata;
+          7'h12: trig_s0_mask    <= bus_wdata;
+          7'h13: trig_s1_val     <= bus_wdata;
+          7'h14: trig_s1_mask    <= bus_wdata;
+          7'h15: trig_edge_mask  <= bus_wdata;
+          7'h16: trig_glitch_len <= bus_wdata;
+          7'h17: trig_holdoff    <= bus_wdata;
 
           7'h40: begin
             if (l0_ld_hi) begin
@@ -251,7 +339,7 @@ module tt_um_harshithparitala_chronowire (
               l0_ld_hi  <= 1'b0;
             end else begin
               l0_imem[l0_ld_ptr] <= {l0_hi_buf, bus_wdata};
-              l0_ld_ptr          <= l0_ld_ptr + 6'd1;
+              l0_ld_ptr          <= l0_ld_ptr + 7'd1;
               l0_ld_hi           <= 1'b1;
             end
           end
@@ -262,17 +350,13 @@ module tt_um_harshithparitala_chronowire (
               l1_ld_hi  <= 1'b0;
             end else begin
               l1_imem[l1_ld_ptr] <= {l1_hi_buf, bus_wdata};
-              l1_ld_ptr          <= l1_ld_ptr + 6'd1;
+              l1_ld_ptr          <= l1_ld_ptr + 7'd1;
               l1_ld_hi           <= 1'b1;
             end
           end
 
           default: ;
         endcase
-      end
-
-      if (bus_rd_en && bus_addr == 7'h50) begin
-        rle_rd_hi <= ~rle_rd_hi;
       end
     end
   end
@@ -290,8 +374,23 @@ module tt_um_harshithparitala_chronowire (
       7'h06: bus_rdata = l0_crc[15:8];
       7'h07: bus_rdata = l1_crc[7:0];
       7'h08: bus_rdata = l1_crc[15:8];
-      7'h09: bus_rdata = 8'hC7; // ChronoWire Magic ID
-      7'h50: bus_rdata = rle_rd_hi ? rle_rdata[15:8] : rle_rdata[7:0];
+      7'h09: bus_rdata = 8'hC7;
+      7'h10: bus_rdata = {trig_gpin_r, trig_act_r, trig_edge_pol_r, 1'b0, trig_en_r};
+      7'h11: bus_rdata = trig_s0_val;
+      7'h12: bus_rdata = trig_s0_mask;
+      7'h13: bus_rdata = trig_s1_val;
+      7'h14: bus_rdata = trig_s1_mask;
+      7'h15: bus_rdata = trig_edge_mask;
+      7'h16: bus_rdata = trig_glitch_len;
+      7'h17: bus_rdata = trig_holdoff;
+      7'h18: bus_rdata = {rle_count[6:3], glitch_active, cap_freeze, trig_state_dbg};
+      7'h20: bus_rdata = ev_ts[7:0];
+      7'h21: bus_rdata = ev_ts[15:8];
+      7'h22: bus_rdata = ev_ts[23:16];
+      7'h23: bus_rdata = ev_ts[31:24];
+      7'h50: bus_rdata = rle_rdata[23:16];
+      7'h51: bus_rdata = rle_rdata[15:8];
+      7'h52: bus_rdata = rle_rdata[7:0];
       7'h60: bus_rdata = l0_rx_rdata;
       7'h61: bus_rdata = l1_rx_rdata;
       default: bus_rdata = 8'h00;
@@ -323,6 +422,8 @@ module tt_um_harshithparitala_chronowire (
       l1_tx_empty, l1_rx_full,
       l0_ev_id, l1_ev_id,
       l0_ev_tag, l1_ev_tag,
+      trig_fired,
+      rle_count[2:0],
       1'b0
   };
 
