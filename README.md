@@ -59,6 +59,92 @@ flowchart LR
 ```
 
 ---
+## ChronoWire Datapath & Architecture
+
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'background': '#000000', 'lineColor': '#E2E8F0', 'textColor': '#F8FAFC', 'fontFamily': 'Arial'}}}%%
+flowchart TB
+    FSM["Control FSM & Decoder<br/>(7 States • 12 Opcodes)"]
+
+    IN["Input pins<br/>uio_in[7:0]<br/>(or Loopback)"]
+
+    subgraph DP["Datapath (one per lane: u_lane0 & u_lane1)"]
+        direction LR
+        subgraph C1["Input & Timing"]
+            direction TB
+            WP["Pin / Edge Wait<br/>WAIT_PIN + timeout"]
+            TMR["Deadline Timer<br/>16-bit counter"]
+            LOOP["Loop Counter<br/>12-bit up/down"]
+        end
+
+        subgraph C2["Processing & I/O"]
+            direction TB
+            SH["comm: 8-bit Shifter<br/>1–8 bits • div 0–63"]
+            CRC["CRC-16 / LFSR<br/>poly 0x1021 (prog.)"]
+            NRZI["NRZI TX Codec<br/>/ Raw bypass"]
+            CFG["Config Regs<br/>OD_MASK, DIR, SEL"]
+        end
+
+        subgraph C3["FIFOs & Fault Inject"]
+            direction TB
+            TXF["4-Byte TX FIFO<br/>(0x60 / 0x61)"]
+            RXF["4-Byte RX FIFO<br/>(0x60 / 0x61)"]
+            XOR["Glitch XOR Unit<br/>L0 ^ glitch_mask"]
+        end
+    end
+
+    subgraph HOST["Host, Memory & Closed-Loop Debug"]
+        direction TB
+        SPI["Host SPI & CSRs<br/>spi_slave.v (Mode 0)<br/>0x00–0x61 • ID 0xC7"]
+        MEM["Program Memory<br/>l0/l1_imem (128×16)<br/>Fixed-Slot Arbiter"]
+        DBG["2-Stage Trigger & Glitch<br/>trigger_engine.v<br/>64×24 RLE • 32-bit ev_ts"]
+    end
+
+    OUT["Output pins<br/>uio_out / uio_oe<br/>(Push-Pull / Open-Drain)"]
+
+    FSM -->|"control commands"| DP
+    DP -->|"status & zero_flag"| FSM
+
+    IN --> WP
+    IN --> SH
+    IN --> DBG
+
+    TXF -->|"bytes to send"| SH
+    SH --> CRC
+    SH --> NRZI
+    SH -->|"received bytes"| RXF
+    CFG --> NRZI
+    NRZI --> XOR
+    DBG -->|"glitch_out_mask"| XOR
+    XOR --> OUT
+
+    TXF <--> SPI
+    RXF <--> SPI
+    SPI <--> MEM
+    SPI <--> DBG
+    MEM --> FSM
+    DBG -->|"trig_start / freeze"| DP
+
+    classDef fsm fill:#C7D2FE,stroke:#6366F1,color:#0F172A,stroke-width:2px
+    classDef navy fill:#0A1172,stroke:#CBD5E1,color:#FFFFFF,stroke-width:1.5px
+    classDef shft fill:#E0E7FF,stroke:#312E81,color:#0F172A,stroke-width:1.5px
+    classDef fifo fill:#FDE4C8,stroke:#D97706,color:#0F172A,stroke-width:1.5px
+    classDef host fill:#FEF08A,stroke:#CA8A04,color:#0F172A,stroke-width:1.5px
+    classDef pin fill:#0A1172,stroke:#FFFFFF,color:#FFFFFF,stroke-width:2px
+
+    class FSM fsm
+    class WP,TMR,LOOP,CRC,NRZI,CFG,XOR navy
+    class SH shft
+    class TXF,RXF fifo
+    class SPI,MEM,DBG host
+    class IN,OUT pin
+
+    style DP fill:#ECEFF4,stroke:#64748B,color:#0F172A,stroke-width:2px
+    style C1 fill:#ECEFF4,stroke:none
+    style C2 fill:#ECEFF4,stroke:none
+    style C3 fill:#ECEFF4,stroke:none
+    style HOST fill:#000000,stroke:none,color:#FFFFFF
+```
 
 ## End-to-End Execution Workflow
 
