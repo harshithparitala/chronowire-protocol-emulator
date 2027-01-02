@@ -5,16 +5,19 @@
 ### Architecture
 1. **Dual Deadline-Scheduled Protocol Lanes (`lane_core.v` × 2)** — Two independent 16-bit microcode processors executing from `128×16` instruction banks (`l0_imem`, `l1_imem`) via a fixed-slot alternating fetch arbiter. The 12-opcode ISA covers pin control, open-drain/push-pull config, cycle-accurate waits (`20 ns` steps), variable-rate raw/NRZI shifting, programmable CRC-16, loops, branching, and event IRQs.
 2. **Post-Fabrication Reprogrammability (`spi_slave.v`)** — An SPI Mode 0 host interface streams new microcode programs into either lane (`0x40`/`0x42`) at runtime, allowing the fabricated chip to speak protocols never planned at tapeout.
-3. **2-Stage Sequential Trigger & Glitch Injector (`trigger_engine.v`)** — Protocol-agnostic hardware trigger watching `uio_in[7:0]` every cycle (value/mask stage 0 → value/mask + edge stage 1). Can cross-trigger either lane, inject a `1–255`-cycle glitch pulse (`20 ns` resolution), or freeze capture after a configurable holdoff.
+3. **2-Stage Sequential Trigger & Glitch Injector (`trigger_engine.v`)** — Protocol-agnostic hardware trigger watching `uio_in[7:0]` (or `uio_out[7:0]` in loopback mode) every cycle (value/mask stage 0 → value/mask + edge stage 1). Can cross-trigger either lane, inject a `1–255`-cycle glitch pulse (`20 ns` resolution) onto Lane 0, or freeze capture after a configurable holdoff.
 4. **64-Entry × 24-Bit RLE Logic Analyzer (`rle_capture.v`)** — Compresses bus transitions into `{pins[7:0], run_len[15:0]}` words (up to `65,535` cycles ≈ `1.31 ms` per entry at `50 MHz`) with overflow detection and streaming readout (`0x50`–`0x52`).
 5. **32-Bit Event Timestamping** — Latches a free-running cycle counter on `EVENT_IRQ` (`0x20`–`0x23`) for deterministic latency/jitter measurement.
 
 ### Example Protocol Programs (`tools/chronowire_asm.py`)
 All protocols run as software microcode on the exact same silicon:
-- **UART TX / RX** (8N1, loopback verified)
-- **SPI Master** (Mode 0, programmable bit rate)
-- **I2C Start/Write/Stop** (open-drain config via `CONFIG od_mask`)
-- **Low-Speed USB (`1.5 Mbps`)** (NRZI encoding via `codec_mode = 1` at `33` clocks/bit @ `50 MHz`)
+- **UART TX / RX** (8N1, loopback verified with `0xA5` in `test/test.py`)
+- **SPI Master** (Mode 0 data-shift template)
+- **I2C Write** (open-drain config via `CONFIG od_mask` + START/STOP framing)
+- **Low-Speed USB TX (`~1.515 Mbps`)** (hardware NRZI encoding via `codec_mode = 1` at `33` clocks/bit @ `50 MHz`)
+
+### Sign-Off Summary
+Hardened with LibreLane on **IHP SG13CMOS5L (`1.225 mm²`)**: **`59.59 MHz` slow-corner Fmax** (`95.03 MHz` typical), **`28.46 mW`** total power (`1.20 V, 25 °C`), **`0` DRC / LVS / antenna errors**, and **10 / 10 Tiny Tapeout precheck checks passed**.
 
 ## How to test
 
