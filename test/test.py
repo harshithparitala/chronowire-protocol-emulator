@@ -72,7 +72,7 @@ async def test_chronowire_full(dut):
     await spi_write(dut, 0x00, (1 << 6) | (1 << 5) | (1 << 4))
 
     # 4. Load UART TX (Lane 0) & RX (Lane 1) microcode (div=15 -> 16 cyc/bit)
-    uart_tx = [0x9C01, 0x9E00, 0x2110, 0x1028, 0x201F, 0x3E8F, 0x211F, 0xA101, 0xF000]
+    uart_rx = [0x9200, 0x18FF, 0x187F, 0x1005, 0x4E8F, 0xA202, 0xF000]
     uart_rx = [0x9200, 0x187F, 0x1016, 0x4E8F, 0xA202, 0xF000]
     await load_program(dut, 0x40, uart_tx)
     await load_program(dut, 0x42, uart_rx)
