@@ -23,42 +23,6 @@
 | **Protocol-agnostic debug value** | 2-stage sequential trigger + `1–255`-cycle glitch injector + `64×24` RLE analyzer + 32-bit `EVENT_IRQ` timestamp | `src/trigger_engine.v`, `src/rle_capture.v` |
 
 ---
-
-## Architecture
-
-```mermaid
-flowchart LR
-    Host["SPI Host (RP2040 / MCU)"] -->|"SCK, MOSI, CS_N"| SPI["spi_slave.v\n(Mode 0, 2-FF/3-FF Sync)"]
-    SPI -->|"MISO"| Host
-    SPI -->|"CSR / Stream Bus\n(0x00–0x61)"| Top["project.v\nTop-Level Interconnect"]
-
-    subgraph Mem["Dual-Bank Program Memory"]
-        IM0["l0_imem (128×16)"]
-        IM1["l1_imem (128×16)"]
-    end
-
-    Top -->|"0x40 Auto-Inc"| IM0
-    Top -->|"0x42 Auto-Inc"| IM1
-    Arb["Fixed-Slot Arbiter\n(Even=L0, Odd=L1)"] --> IM0
-    Arb --> IM1
-
-    IM0 --> L0["lane_core.v (u_lane0)\n4 Pins, 4B TX/RX, CRC-16"]
-    IM1 --> L1["lane_core.v (u_lane1)\n4 Pins, 4B TX/RX, CRC-16"]
-
-    L0 <-->|"cross_trig"| L1
-    L0 -->|"l0_pin_out ^ glitch_mask"| IO["uio[7:0]\n(Loopback or External)"]
-    L1 <--> IO
-
-    IO -->|"Live Bus Tap"| Trig["trigger_engine.v\n(2-Stage Match + Glitch)"]
-    Trig -->|"trig_start_l0/l1"| L0
-    Trig -->|"cap_freeze"| RLE["rle_capture.v\n(64×24 RLE Ring Buffer)"]
-    IO --> RLE
-
-    L0 -->|"event_valid"| TS["32-bit Timestamp\n(ev_ts @ 0x20–0x23)"]
-    L1 -->|"event_valid"| TS
-```
-
----
 ## ChronoWire Datapath & Architecture
 
 ```mermaid
@@ -145,6 +109,25 @@ flowchart TB
     style C3 fill:#ECEFF4,stroke:none
     style HOST fill:#000000,stroke:none,color:#FFFFFF
 ```
+
+
+- **Control FSM & Decoder (Lavender):** Each lane (`u_lane0`, `u_lane1`) executes 16-bit microcode instructions through a 7-state FSM (`IDLE`, `FETCH`, `WAIT_TIMER`, `WAIT_PIN`, `SHIFT_OUT`, `SHIFT_IN`, `HALT`). It sends control commands down into the datapath and reads back flags (`zero_flag`, `tx_empty`, `rx_full`, `loop_cnt != 0`) for conditional branching.
+- **Input & Timing Units (Navy — Left):**
+  - **Pin / Edge Wait (`WAIT_PIN`):** Polls a selected pin for a target level with a programmable 7-bit timeout.
+  - **Deadline Timer (16-bit):** Holds pin states for exact cycle multiples (`20 ns` resolution at `50 MHz`).
+  - **Loop Counter (12-bit):** Hardware counter supporting zero-overhead protocol loops (`LOOP_SET` / `LOOP_DEC`).
+- **Processing & I/O Units (Navy / Light Indigo — Center):**
+  - **8-bit Shifter (`comm`):** Shifts `1–8` bits per instruction (MSB- or LSB-first) at `1–64` cycles/bit (`div = 0..63`).
+  - **CRC-16 / LFSR:** Single-cycle programmable checksum engine (default `0x1021`, seed `0xFFFF`).
+  - **NRZI TX Codec / Raw Bypass:** Encodes bitstreams in hardware for Low-Speed USB (`~1.515 Mbps` @ `50 MHz`) or outputs raw logic levels.
+  - **Config Registers:** Runtime control of open-drain mask (`OD_MASK` for I2C/1-Wire), push-pull direction (`PIN_DIR`), and pin muxing.
+- **FIFOs & Fault Injector (Peach / Navy — Right of Datapath):**
+  - **4-Byte TX / RX FIFOs:** Auto-feed `SHIFT_OUT` and auto-capture `SHIFT_IN`, decoupled from host SPI speed.
+  - **Glitch XOR Unit:** Inverts a selectable Lane 0 pin for `1–255` clock cycles (`20 ns` steps) when armed by `trigger_engine`.
+- **Host, Memory & Closed-Loop Debug (Yellow — Far Right):**
+  - **Host SPI & CSRs (`spi_slave.v`):** Mode 0 interface (`0x00–0x61`, magic ID `0xC7`) synchronized cleanly to `50 MHz`.
+  - **Program Memory (`l0/l1_imem`):** Dual `128×16` banks fed by a fixed-slot alternating arbiter (even cycles = L0, odd = L1).
+  - **Trigger, RLE & Timestamp:** 2-stage sequential trigger (`trigger_engine.v`), `64×24`-bit RLE logic analyzer (`rle_capture.v`), and 32-bit `EVENT_IRQ` timestamp (`ev_ts`).
 
 ## End-to-End Execution Workflow
 
