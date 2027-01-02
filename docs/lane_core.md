@@ -132,7 +132,7 @@ stateDiagram-v2
 | High-speed stretch (`1.5 Mbps` USB NRZI) | **Pass (TX)** | `codec_mode = 2'b01` performs hardware NRZI encoding in `ST_SHIFT_OUT`. |
 | Clean lint & synthesis (Verilator 5.054 / Yosys 0.72) | **Pass** | `0` warnings, `0` latches, `0` multi-driver conflicts. |
 
-### Minor Notes / Known Scope Limits (For Documentation Honesty)
+### Minor Notes / Known Scope Limits 
 - **NRZI RX decoding:** `sh_codec_en` is latched on `OP_SHIFT_IN`, but NRZI decoding is not yet applied in `ST_SHIFT_IN` (TX NRZI is implemented; RX currently samples raw bits).
 - **`PC_W` coupling:** `pc + 8'd1` and `br_tgt[7:0]` assume `PC_W = 8` (matches `project.v`).
 - **`OP_BRANCH` `cond=3`:** Always reads `pin_in[0]` rather than `rx_pin_sel`.
